@@ -1,4 +1,75 @@
-# REAL Video Enhancer
+# Video · REAL Video Enhancer Studio
+
+Interface Windows en français pour améliorer une vidéo ou une file entière.
+Cette édition dérive de [REAL Video Enhancer](https://github.com/TNTwise/REAL-Video-Enhancer)
+et conserve sa [licence AGPL v3](LICENSE) et son historique.
+
+## Démarrage sous Windows 10 ou 11 x64
+
+1. Installe Git et FFmpeg avec FFprobe. Si nécessaire, utilise les deux commandes ci-dessous dans PowerShell puis rouvre le terminal.
+
+   ```powershell
+   winget install --id Git.Git -e
+   winget install --id Gyan.FFmpeg -e
+   ```
+
+2. Clone ce dépôt dans un dossier accessible en écriture. Utilise de préférence un chemin court, par exemple `C:\Dev`.
+
+   ```powershell
+   git clone https://github.com/RowBotNik/Video.git
+   cd Video
+   .\Studio.cmd
+   ```
+
+3. Les fois suivantes, double-clique sur **Studio.cmd**. Tu peux aussi créer un raccourci Bureau vers ce fichier.
+
+Le premier lancement télécharge Python 3.12.10 depuis NuGet, crée un environnement
+isolé dans `venv`, installe PyTorch et les dépendances, récupère les trois modèles
+du projet d’origine et génère l’interface Qt du mode avancé. Les empreintes SHA-256
+de Python et des modèles sont vérifiées. Prévois une connexion Internet, plusieurs Go
+libres et un pilote NVIDIA à jour pour le mode CUDA. Les vidéos sont traitées localement.
+Le démarrage depuis les sources ne nécessite aucune compilation manuelle.
+
+### Choisir le moteur ou réparer une installation
+
+L’installeur sélectionne PyTorch CUDA 12.6 si `nvidia-smi` est disponible, sinon le CPU.
+Le mode accéléré utilise aussi NVENC. En cas d’incompatibilité, utilise le mode CPU,
+beaucoup plus lent. Ferme Studio avant de changer de moteur.
+
+| Action | Commande PowerShell |
+| --- | --- |
+| Installer ou mettre à jour les dépendances | `.\Installer.cmd` |
+| Forcer le mode processeur | `.\Installer.cmd --device cpu` |
+| Forcer le mode NVIDIA | `.\Installer.cmd --device cu126` |
+| Tester un rendu CPU sur une vidéo synthétique | `.\venv\Scripts\python.exe -B test_studio.py` |
+| Mettre à jour les sources | `git pull --ff-only` puis `.\Installer.cmd` |
+
+Si une DLL manque au chargement de PyTorch, vérifie le redistribuable Microsoft
+Visual C++ x64. Pour transférer l’application, refais un clone sur le nouveau PC.
+Les dossiers `venv`, `.runtime` et `models` sont recréés localement.
+
+## Utiliser Studio
+
+- **Auto** analyse jusqu’à trois images de chaque sélection et recommande Nomos8k,
+  OpenProteus ou RealESR. Le guide explique les compromis. Utilise l’essai de 5 s
+  avant un long rendu.
+- **Pause** suspend le calcul IA et la file. La préparation ou la vérification en
+  cours peut finir. Garde Studio ouvert pour reprendre.
+- **Supprimer l’original** est désactivé par défaut. Après confirmation et contrôle
+  de la vidéo entière, Studio envoie l’original à la Corbeille Windows sur disque
+  fixe local et reprend son nom avec l’extension MKV. Les essais, extraits et
+  contrôles échoués préservent la source. Un conflit de noms conserve les deux
+  fichiers avec le suffixe RVE sur le rendu. Le contrôle technique ne garantit
+  pas la qualité visuelle.
+- **Mode avancé** ouvre l’interface historique, également accessible par
+  `start-rve.cmd`. Certains moteurs et modèles avancés demandent d’autres téléchargements.
+
+---
+
+# REAL Video Enhancer · Documentation d’origine
+
+Les instructions de compilation et les liens suivants concernent le projet
+d’origine. Pour lancer cette édition Windows, utilise **Studio.cmd** ci-dessus.
 ![Visitors](https://api.visitorbadge.io/api/visitors?path=https%3A%2F%2Fgithub.com%2FTNTwise%2FREAL-Video-enhancer%2F&countColor=%23263759)
 [![pypresence](https://img.shields.io/badge/using-pypresence-00bb88.svg?style=for-the-badge&logo=discord&logoWidth=20)](https://github.com/qwertyquerty/pypresence)
 

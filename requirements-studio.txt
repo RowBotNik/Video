@@ -1,0 +1,7 @@
+-r requirements.txt
+opencv-python-headless==4.11.0.86
+einops==0.8.1
+safetensors==0.5.3
+scenedetect==0.6.5.2
+tqdm
+setuptools<81

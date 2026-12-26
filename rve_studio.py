@@ -850,7 +850,9 @@ class Studio(QWidget):
             preset = ["medium","veryfast","slow"][speed]
             codec = ("libx264" if avc else "libx265")+f" -preset {preset} -crf {q}"
         encoder = f" -vf {filt} -c:v {codec} -pix_fmt yuv420p -c:a copy -c:s copy "
-        if self.extract:
+        # With make_zero, reordered frames can shift the MKV duration by
+        # several tenths of a second on very low frame rate sources.
+        if self.extract or self.fps < 10:
             encoder += " -bf 0 "
         args = ["-B","-u",str(ROOT/"backend/rve-backend.py"),"-i",str(self.source),"-o",str(self.part),
                 "-b","pytorch","--device","cuda" if self.cuda else "cpu","--precision","float16" if self.cuda else "float32",
