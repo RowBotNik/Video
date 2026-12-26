@@ -2,6 +2,7 @@ import os
 import sys
 import requests
 import platform
+import shutil
 from PySide6.QtCore import QDir
 def networkCheck(hostname="https://raw.githubusercontent.com") -> bool:
     """
@@ -78,6 +79,25 @@ PYTHON_EXECUTABLE_PATH = (
     if PLATFORM == "win32"
     else os.path.join(CWD, "python", "python", "bin", "python3")
 )
+
+def external_executable(variable):
+    """Resolve an explicit override without silently downloading a fallback."""
+    value = os.environ.get(variable)
+    if value is None:
+        return None
+    executable = shutil.which(os.path.expandvars(os.path.expanduser(value)))
+    if executable is None:
+        raise ValueError(f"{variable}: executable not found: {value!r}")
+    return os.path.abspath(executable)
+
+
+EXTERNAL_PYTHON_PATH = external_executable("RVE_PYTHON")
+EXTERNAL_FFMPEG_PATH = external_executable("RVE_FFMPEG")
+if EXTERNAL_PYTHON_PATH:
+    PYTHON_EXECUTABLE_PATH = EXTERNAL_PYTHON_PATH
+if EXTERNAL_FFMPEG_PATH:
+    FFMPEG_PATH = EXTERNAL_FFMPEG_PATH
+
 #PYTHON_VERSION = "3.13.2" if PLATFORM != "darwin" else "3.12.9" # sets python version of backend
 PYTHON_VERSION = "3.12.9"
 

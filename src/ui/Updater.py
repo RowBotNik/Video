@@ -16,6 +16,7 @@ from ..constants import (
     TEMP_DOWNLOAD_PATH,
     LIBS_NAME,
     PYTHON_VERSION,
+    EXTERNAL_PYTHON_PATH,
     HAS_NETWORK_ON_STARTUP,
     
 )
@@ -43,10 +44,14 @@ class PythonUpdater:
         return output
     
     def is_python_up_to_date(self):
+        if EXTERNAL_PYTHON_PATH:
+            return True
         log(f"Python up to date: {PYTHON_VERSION == self.current_python_version}")
         return PYTHON_VERSION == self.current_python_version
 
     def update_python(self):
+        if EXTERNAL_PYTHON_PATH:
+            return
         if HAS_NETWORK_ON_STARTUP:
             
             FileHandler.removeFolder(PYTHON_DIRECTORY) # remove the old python directory  

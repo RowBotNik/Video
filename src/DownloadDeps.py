@@ -8,6 +8,8 @@ from .constants import (
     PYTHON_DIRECTORY,
     PYTHON_EXECUTABLE_PATH,
     PYTHON_VERSION,
+    EXTERNAL_PYTHON_PATH,
+    EXTERNAL_FFMPEG_PATH,
     FFMPEG_PATH,
     BACKEND_PATH,
     TEMP_DOWNLOAD_PATH,
@@ -147,6 +149,8 @@ class Python(Dependency):
         return link
 
     def download(self):
+        if EXTERNAL_PYTHON_PATH:
+            return
         needs_network_else_exit()
         download_link = self.get_download_link()
         FileHandler.createDirectory(os.path.dirname(self.download_path))
@@ -157,6 +161,9 @@ class Python(Dependency):
         return subprocess.run([PYTHON_EXECUTABLE_PATH, "--version"], check=True, capture_output=True, text=True).stdout.strip().split(" ")[1] # this extracts the version number from the output
     
     def get_if_update_available(self) -> bool:
+        if EXTERNAL_PYTHON_PATH:
+            self.is_update_available = False
+            return False
         try:
             output = self.get_version()
         except subprocess.CalledProcessError: # if python is not found
@@ -182,7 +189,8 @@ class Python(Dependency):
         return self.is_update_available
 
     def update_if_updates_available(self) -> None:
-
+        if EXTERNAL_PYTHON_PATH:
+            return
         if self.is_update_available:
             removeFolder(PYTHON_DIRECTORY)
             self.download()
@@ -203,7 +211,8 @@ class FFMpeg(Dependency):
         return link
 
     def download(self):
-        
+        if EXTERNAL_FFMPEG_PATH:
+            return
         needs_network_else_exit()
 
         download_link = self.get_download_link()

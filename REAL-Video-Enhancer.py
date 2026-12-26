@@ -45,6 +45,7 @@ createDirectory(os.path.join(CWD, "bin"))
 from src.DownloadModels import DownloadModel
 from src.DownloadDeps import Dependency, Python, DownloadDependencies
 from src.ui.ProcessTab import ProcessTab
+from src.ui.FHDPreset import install as install_fhd_preset, output_size
 from src.ui.DownloadTab import DownloadTab
 from src.ui.SettingsTab import SettingsTab, Settings
 from src.ui.HomeTab import HomeTab
@@ -263,6 +264,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             total_ncnn_gpus=total_ncnn_gpus,
             total_pytorch_gpus=total_pytorch_gpus,
         )
+        if self.anyBackendsInstalled:
+            install_fhd_preset(self)
         downloadDeps = DownloadDependencies(False)
         self.downloadTab.hideUninstallButtons()
         self.downloadTab.showUninstallButton(self.backends)
@@ -364,10 +367,11 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             interpolateModelName = self.interpolateModelComboBox.currentText()
             interpolateTimes = self.getInterpolationMultiplier(interpolateModelName)
             scale = self.getUpscaleModelScale(upscaleModelName)
+            output_width, output_height = output_size(self, self.videoWidth, self.videoHeight, scale)
             new_bitrate = 8 if "10" not in self.settingsTab.in_pix_fmt else 10
             inputText = (
                 f"FPS: {round(self.videoFps, 0)} -> {round(self.videoFps * interpolateTimes, 0) if not self.sloMoModeCheckBox.isChecked() else round(self.videoFps, 0)}\n"
-                + f"Resolution: {self.videoWidth}x{self.videoHeight} -> {self.videoWidth * scale}x{self.videoHeight * scale}\n"
+                + f"Resolution: {self.videoWidth}x{self.videoHeight} -> {output_width}x{output_height}\n"
                 + f"Frame Count: {self.videoFrameCount} -> {int(round(self.videoFrameCount * interpolateTimes, 0))}\n"
                 + f"Encoder: {self.videoEncoder} -> {self.settings.settings['encoder']}\n"
                 + f"Container: {self.videoContainer} -> {self.settings.settings['video_container']}\n"
@@ -415,6 +419,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             
             interpolateTimes = self.getInterpolationMultiplier(interpolateModelName) if not self.sloMoModeCheckBox.isChecked() else 1
             scale = self.getUpscaleModelScale(upscaleModelName)
+            output_width, output_height = output_size(self, self.videoWidth, self.videoHeight, scale)
             container = self.settings.settings["video_container"]
 
             file_name = os.path.splitext(os.path.basename(inputFile))[0]
@@ -425,7 +430,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
                 + ("" if  not self.denoiseCheckBox.isChecked() else f"_{getModelDisplayName(denoiseModelName)}")
                 + ("" if  not self.upscaleCheckBox.isChecked() else f"_{getModelDisplayName(upscaleModelName)}")
                 + f"_{round(interpolateTimes * self.videoFps, 0)}fps"
-                + f"_{scale * self.videoWidth}x{scale * self.videoHeight}"
+                + f"_{output_width}x{output_height}"
             )
             output_file = os.path.join(
                 outputDirectory,

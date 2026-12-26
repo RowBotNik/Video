@@ -142,6 +142,29 @@ git clone --recurse-submodules https://github.com/TNTwise/REAL-Video-Enhancer --
 ```
 # Building:
 
+### Use an existing Python or FFmpeg installation
+
+Set `RVE_PYTHON` and/or `RVE_FFMPEG` before starting the application to use
+existing executables instead of downloading the bundled copies. For example,
+in PowerShell (replace the Python path with your Python 3.10–3.12 installation
+or virtual environment):
+
+```powershell
+$env:RVE_PYTHON = 'C:\path\to\venv\Scripts\python.exe'
+$env:RVE_FFMPEG = (Get-Command ffmpeg -ErrorAction Stop).Source
+```
+
+Overrides accept executable paths or commands on `PATH`. Invalid overrides stop
+startup rather than trigger a download. External Python is excluded from the
+bundled Python updater. Backend packages are installed into the selected Python,
+so a dedicated virtual environment is recommended. Model downloads and backend
+package installation still work as usual. Remove the environment variables to
+restore bundled executables.
+
+Once the `venv` and generated UI files are prepared, Windows users can launch
+with `start-rve.cmd` (double-click) or `./start-rve.ps1`. Both launchers select
+the project's virtual environment and FFmpeg from `PATH`.
+
 <p>3 supported build methods: </p>
 <p> - pyinstaller (recommended for Win/Mac) <br/>
     - cx_freeze (recommended for Linux) <br/>

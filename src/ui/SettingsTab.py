@@ -6,6 +6,7 @@ from ..Util import currentDirectory, checkForWritePermissions, open_folder, log,
 from .QTcustom import RegularQTPopup
 from ..GenerateFFMpegCommand import FFMpegCommand
 from ..VideoInfo import VideoLoader
+from .FHDPreset import enabled as fhd_enabled, FHD_FILTER
 
 class SettingsTab:
     def __init__(
@@ -105,6 +106,10 @@ class SettingsTab:
             self.color_primaries,
             self.color_transfer,  
         ).build_command()
+        if fhd_enabled(self.parent):
+            if "nvenc" in self.settings.settings["encoder"]:
+                command += ["-rc", "vbr", "-b:v", "0"]
+            command += ["-vf", FHD_FILTER]
         self.parent.EncoderCommand.setText(" ".join(command))
         self.parent.updateVideoGUIText()
          

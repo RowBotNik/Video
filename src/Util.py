@@ -260,19 +260,22 @@ def getCPUInfo() -> str:
     # return platform.processor() + " " + str(psutil.cpu_count(logical=False)) + " cores" + platform.
     try:
         if PLATFORM == "win32":
+            import winreg
+
             try:
-                # Run the 'wmic' command to get CPU information
-                result = subprocess.run(
-                    ["wmic", "cpu", "get", "name"],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                )
-                # Split the result by lines and return the second line which contains the CPU name
-                return result.stdout.split("\n")[2].strip()
-            except Exception as e:
-                print(f"An error occurred while getting CPU brand: {e}")
-                return "X86_64 CPU" if CPU_ARCH == "x86_64" else "ARM64 CPU"
+                # Read the CPU name directly; WMIC may not be installed on Windows.
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                ) as key:
+                    brand, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+                if isinstance(brand, str) and brand.strip():
+                    return brand.strip()
+            except OSError as e:
+                log(f"An error occurred while reading CPU information: {e}")
+            return platform.processor() or (
+                "X86_64 CPU" if CPU_ARCH == "x86_64" else "ARM64 CPU"
+            )
         else:
             return cpuinfo.get_cpu_info()["brand_raw"]
     except Exception as e:
