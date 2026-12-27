@@ -1,7 +1,7 @@
 from threading import Thread
 import os
 import math
-from time import sleep, time
+from time import sleep, time, perf_counter
 from typing import Optional
 import sys
 from multiprocessing import shared_memory
@@ -322,6 +322,8 @@ class Render:
 
     def render(self):
         frames_rendered = 0
+        measure = os.environ.get("RVE_STUDIO_SAMPLE") == "1"
+        warm = None
         """
         from viztracer import VizTracer
         tracer = VizTracer()
@@ -389,8 +391,13 @@ class Render:
                 
                 self.writeBuffer.writeQueue.put(frame.get_frame_bytes() if type(frame) != bytes else frame)
                 frames_rendered += int(self.ceilInterpolateFactor)
+                if measure and frames_rendered == 2:
+                    warm = perf_counter()
             else:
                 sleep(1)
+        if warm is not None and frames_rendered > 2:
+            rate = (frames_rendered-2)/(perf_counter()-warm)
+            print(f"STUDIO_RATE={rate:.4f}", flush=True)
         self.writeBuffer.writeQueue.put(None)
         """
         tracer.stop()

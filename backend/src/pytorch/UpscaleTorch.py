@@ -98,6 +98,17 @@ class UpscalePytorch:
         self.videoWidth = width
         self.videoHeight = height
         self.tilesize = tilesize
+        # Studio opts in for the compact 2x model only. Keep the legacy
+        # path on CPU, on other models and in the advanced interface.
+        self.fast_layout = (os.environ.get("RVE_STUDIO_COMPACT") == "1"
+                            and backend == "pytorch" and self.device.type == "cuda"
+                            and os.path.basename(modelPath) == "2x_OpenProteus_Compact_i2_70K.pth")
+        if self.fast_layout:
+            free, _ = torch.cuda.mem_get_info(self.device)
+            if width*height <= 1920*1080 and free >= 4*1024**3:
+                self.tilesize = 0
+            elif free >= 2*1024**3:
+                self.tilesize = 384
         self.tile = [self.tilesize, self.tilesize]
         self.modelPath = modelPath
         self.backend = backend
@@ -141,6 +152,8 @@ class UpscalePytorch:
                 device=self.device,
                 precision=self.dtype
             )
+            if self.fast_layout:
+                self.upscale_model_wrapper.get_model().to(memory_format=torch.channels_last)
             self.scale = self.upscale_model_wrapper.get_scale()
             
             match self.scale:
@@ -296,6 +309,8 @@ class UpscalePytorch:
         device = image.device
         with self.torchUtils.run_stream(self.f2tstream):  # type: ignore
             image_tensor = image.get_frame_tensor()
+            if self.fast_layout:
+                image_tensor = image_tensor.contiguous(memory_format=torch.channels_last)
         del image
         self.torchUtils.sync_stream(self.f2tstream)
 

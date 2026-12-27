@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from time import monotonic
 from pathlib import Path
 
 import psutil
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QFileDialog, QMessageBox, QFrame, QCheckBox, QScrollArea, QDialog, QGridLayout, QSizePolicy,
 )
 from src.ui.FHDPreset import FHD_FILTER
-from studio_media import FF, PROBE, AUTO, AUTO_TEXT, MODELS, probe, metadata, recommend, low_gain, signature
+from studio_media import FF, PROBE, AUTO, AUTO_TEXT, MODELS, probe, metadata, recommend, low_gain, signature, PROTEUS
 from studio_trash import recycle
 
 ROOT = Path(__file__).resolve().parent
@@ -26,6 +27,7 @@ PY = ROOT / "venv/Scripts/python.exe"
 WORKER = str(ROOT/"studio_media.py")
 ANALYSIS = Qt.UserRole+3
 RECYCLED = Qt.UserRole+4
+EXPRESS, BALANCED, MAXIMUM = range(3)
 SIZES = [(1920,1080), (3840,2160), None, (1280,720), (2560,1440)]
 STYLE = """
 QWidget {background:#0e131d;color:#eef3fb;font:10pt 'Segoe UI'}
@@ -258,6 +260,7 @@ class Studio(QWidget):
         screen = self.screen().availableGeometry()
         self.resize(min(1120,screen.width()-40),min(790,screen.height()-55))
         self.running = False
+        self.measuring = False
         self.pause_signal = None
         self.paused = False
         self.deferred_finish = None
@@ -317,9 +320,14 @@ class Studio(QWidget):
         self.clear = button(actions,"Vider",self.clear_all)
         heading = QHBoxLayout()
         right.addLayout(heading)
-        label(heading,"02    MODÈLE IA","tag")
+        label(heading,"02    TRAITEMENT","tag")
         heading.addStretch()
         button(heading,"Guide des modèles",self.guide).setObjectName("link")
+        self.mode = QComboBox()
+        self.mode.addItems(["Express   ·   Netteté légère sans IA",
+                            "Équilibré   ·   IA optimisée", "Qualité maximale   ·   IA classique"])
+        self.mode.setCurrentIndex(BALANCED)
+        right.addWidget(self.mode)
         self.model = QComboBox()
         self.model.addItem("Auto   ·   Un choix par vidéo", AUTO)
         for key, (_, title, desc) in MODELS.items():
@@ -374,15 +382,21 @@ class Studio(QWidget):
         self.pause.hide()
         self.stop = button(footer,"Annuler",self.cancel)
         self.stop.hide()
+        self.estimate = button(footer,"Estimer la durée",lambda: self.start(measure=True))
+        self.estimate.setToolTip("Chronométrer un extrait temporaire de la vidéo sélectionnée, sans publier de fichier.")
         self.go = button(footer,"Améliorer la vidéo",self.start)
         self.go.setObjectName("go")
         self.go.setEnabled(False)
-        self.controls = [self.queue,self.remove,self.clear,self.pick,self.dest,self.model,self.resolution,self.codec,self.quality,self.speed,self.short,self.trash]
+        self.controls = [self.mode,self.estimate,self.queue,self.remove,self.clear,self.pick,self.dest,self.model,self.resolution,self.codec,self.quality,self.speed,self.short,self.trash]
         self.scan = None
         self.scan_timer = QTimer(self)
         self.scan_timer.setSingleShot(True)
         self.scan_timer.timeout.connect(self.scan_next)
+        self.mode.currentIndexChanged.connect(self.settings_changed)
         self.model.currentIndexChanged.connect(self.settings_changed)
+        for setting in (self.speed,self.quality,self.codec):
+            setting.currentIndexChanged.connect(self.clear_estimate)
+        self.short.toggled.connect(self.clear_estimate)
         self.resolution.currentIndexChanged.connect(self.settings_changed)
         self.short.toggled.connect(self.trash_state)
         self.trash.toggled.connect(self.trash_state)
@@ -445,7 +459,12 @@ class Studio(QWidget):
     def target_size(self, dims):
         return SIZES[self.resolution.currentIndex()] or tuple(v+v%2 for v in dims)
 
+    def express(self):
+        return self.mode.currentIndex() == EXPRESS
+
     def choice(self, item):
+        if self.express():
+            return "Express", "Accentuation légère avec FFmpeg, sans calcul IA."
         key = self.model.currentData()
         if key != AUTO:
             return key, MODELS[key][2]
@@ -453,6 +472,8 @@ class Studio(QWidget):
         if info is None:
             return None, "Analyse locale en attente…"
         dims = info.get("width",0), info.get("height",0)
+        if self.mode.currentIndex()==BALANCED and min(dims)>=720:
+            return PROTEUS, "OpenProteus ×2 limite le coût du calcul sur les sources HD."
         return recommend(info,self.target_size(dims))
 
     def gain_warning(self, item):
@@ -463,7 +484,10 @@ class Studio(QWidget):
 
     def show_choice(self):
         item = self.queue.currentItem()
-        if self.model.currentData() != AUTO:
+        if self.express():
+            message = "Légère accentuation des contours et encodage " + (
+                "NVIDIA NVENC." if self.cuda else "FFmpeg.") + " Aucun modèle IA."
+        elif self.model.currentData() != AUTO:
             message = MODELS[self.model.currentData()][2]
         elif not item:
             message = AUTO_TEXT
@@ -475,14 +499,27 @@ class Studio(QWidget):
             message = f"{key}   ·   {prefix}\n{reason}" if key else reason
         warning = self.gain_warning(item) if item else ""
         if warning:
-            message = f"Gain IA probablement faible   ·   {self.choice(item)[0]}\n{warning}"
+            message = f"Gain probablement faible   ·   {self.choice(item)[0]}\n{warning}"
+        elif item and not item.data(RECYCLED) and not self.express():
+            info = item.data(ANALYSIS) or {}
+            if info.get("width"):
+                dims = info["width"], info["height"]
+                if any(t<=d for t,d in zip(self.target_size(dims),dims)):
+                    message = (f"{self.choice(item)[0]}   ·   Aucun agrandissement nécessaire.\n"
+                               "L’IA peut restaurer les détails, mais le calcul reste coûteux. "
+                               "Essaie Express pour un traitement rapide.")
         self.advice.setStyleSheet("color:#f4c38b" if warning else "")
         self.advice.setText(message)
         size = SIZES[self.resolution.currentIndex()]
         text = f"{size[0]} × {size[1]}" if size else "Taille d’origine"
         self.output_info.setText(text+"   ·   Proportions et fréquence conservées")
 
+    def clear_estimate(self):
+        if self.status.text().startswith("Estimation"):
+            self.status.setText("Réglages modifiés   •   Relance l’estimation pour cette sélection.")
+
     def settings_changed(self):
+        self.clear_estimate()
         for item in self.items():
             self.waiting_label(item)
         self.refresh()
@@ -564,7 +601,11 @@ class Studio(QWidget):
         waiting = sum(it.data(ANALYSIS) is None for it in active)
         self.go.setText(f"Analyse…  {count-waiting}/{count}" if waiting else
                         f"Améliorer les {count} vidéos" if count>1 else "Améliorer la vidéo")
-        self.go.setEnabled(count>0 and not waiting and self.cuda is not None and not self.running)
+        ready = count>0 and not waiting and self.cuda is not None and not self.running
+        self.go.setEnabled(ready)
+        self.model.setVisible(not self.express())
+        current = self.queue.currentItem()
+        self.estimate.setEnabled(bool(ready and current and not current.data(RECYCLED) and self.source))
         self.remove.setEnabled(self.queue.count()>0 and not self.running)
         self.clear.setEnabled(self.queue.count()>0 and not self.running)
         self.show_choice()
@@ -621,7 +662,7 @@ class Studio(QWidget):
             self.name.setText("Résultat   ·   Original dans la Corbeille")
         else:
             self.load(item.data(Qt.UserRole))
-        self.show_choice()
+        self.refresh()
         self.open.setVisible(bool(self.result))
         if self.result:
             self.status.setText("Résultat   •   "+self.result.name)
@@ -745,12 +786,15 @@ class Studio(QWidget):
             return others
         return []
 
-    def start(self):
+    def start(self, checked=False, *, measure=False):
         rows = [i for i in range(self.queue.count()) if not self.queue.item(i).data(RECYCLED)]
+        if measure:
+            rows = [self.queue.currentRow()] if self.queue.currentRow() in rows else []
         if not rows or self.running or any(self.queue.item(i).data(ANALYSIS) is None for i in rows):
             return
         count = len(rows)
-        rows = self.review_gain(rows)
+        if not measure:
+            rows = self.review_gain(rows)
         if not rows:
             return
         self.skipped = count-len(rows)
@@ -758,15 +802,17 @@ class Studio(QWidget):
             key, _ = self.choice(self.queue.item(row))
             if not key:
                 return
+            if self.express():
+                continue
             model = ROOT/"models"/MODELS[key][0]
             if not model.is_file():
                 QMessageBox.warning(self,"Modèle absent",str(model))
                 return
-        if not self.cuda and not self.short.isChecked():
+        if not self.cuda and not self.express() and not self.short.isChecked() and not measure:
             if QMessageBox.question(self,"CUDA indisponible","Le rendu sur processeur peut être très long. Continuer ?") != QMessageBox.Yes:
                 return
         self.to_recycle = {}
-        if self.trash.isChecked() and not self.short.isChecked():
+        if not measure and self.trash.isChecked() and not self.short.isChecked():
             for row in rows:
                 it = self.queue.item(row)
                 if not it.data(Qt.UserRole+2):
@@ -799,14 +845,20 @@ class Studio(QWidget):
             QMessageBox.warning(self,"Pause indisponible",str(exc))
             return
         self.running = True
+        self.measuring = measure
+        if measure:
+            item = self.queue.currentItem()
+            self.previous_item = (item.text(),item.toolTip(),item.data(Qt.UserRole+1))
+            self.estimate_text = ""
         self.go.hide()
+        self.estimate.hide()
         self.pause.setText("Pause")
         self.pause.setEnabled(True)
-        self.pause.show()
+        self.pause.setVisible(not measure)
         self.pending = deque(rows)
         self.recycled = 0
         self.name_conflicts = 0
-        self.trash_requested = self.trash.isChecked()
+        self.trash_requested = not measure and self.trash.isChecked()
         self.total = len(self.pending)
         self.success = self.failures = 0
         self.cancelled = False
@@ -829,8 +881,21 @@ class Studio(QWidget):
             self.pause_signal = None
             self.pause.hide()
             self.go.show()
+            self.estimate.show()
             for widget in self.controls:
                 widget.setEnabled(True)
+            if self.measuring:
+                self.measuring = False
+                text,tip,result = self.previous_item
+                self.item.setText(text)
+                self.item.setToolTip(tip)
+                self.item.setData(Qt.UserRole+1,result)
+                self.stop.hide()
+                self.preview(self.queue.currentRow())
+                self.progress.setRange(0,100)
+                self.progress.setValue(0)
+                self.status.setText("Estimation annulée" if self.cancelled else self.estimate_text)
+                return
             self.trash.setChecked(False)
             self.refresh()
             if self.queue.currentItem().data(RECYCLED):
@@ -870,12 +935,17 @@ class Studio(QWidget):
         if not self.load(path):
             self.record_error("Source illisible ou introuvable")
             return
-        model = ROOT/"models"/MODELS[self.model_key][0]
         self.item.setText(self.index+self.model_key+"    •    "+path.name)
         folder = self.folder or self.source.parent
         a,b = self.interval.bar.bounds
         if self.short.isChecked():
             b = min(b,a+5000)
+        if self.measuring:
+            self.full_seconds = (b-a)/1000
+            sample = 10 if self.express() else (18 if self.cuda else 5)/self.fps
+            b = min(b,a+max(1,round(sample*1000)))
+            self.sample_start = monotonic()
+            self.status.setText("Estimation en cours…")
         self.expected = (b-a)/1000
         self.extract = (a,b)!=(0,self.interval.bar.total)
         self.target = self.target_size(self.dims)
@@ -889,7 +959,7 @@ class Studio(QWidget):
             n+=1
             self.result = folder/f"{stem} ({n}).mkv"
         try:
-            self.temp = tempfile.TemporaryDirectory(dir=folder,prefix=".rve-")
+            self.temp = tempfile.TemporaryDirectory(dir=None if self.measuring else folder,prefix=".rve-")
         except OSError as exc:
             self.record_error(str(exc))
             return
@@ -905,6 +975,28 @@ class Studio(QWidget):
         else:
             preset = ["medium","veryfast","slow"][speed]
             codec = ("libx264" if avc else "libx265")+f" -preset {preset} -crf {q}"
+        if self.express():
+            # Direct encode. No intermediate 4K frames or AI model loading.
+            args = ["-hide_banner","-nostdin","-v","error","-nostats","-progress","pipe:1"]
+            if self.extract:
+                args += ["-ss",str(a/1000)]
+            args += ["-i",str(self.source)]
+            if self.extract:
+                args += ["-t",str(self.expected)]
+            args += ["-map","0:V:0","-map","0:a?","-map","0:s?",
+                     "-vf",filt+",unsharp=5:5:0.35:5:5:0","-c:v",*codec.split(),
+                     "-pix_fmt","yuv420p","-c:a","flac" if self.extract else "copy","-c:s","copy"]
+            if self.extract or self.fps < 10:
+                args += ["-bf","0"]
+            self.extract = False
+            self.log = ""
+            self.status.setText(self.index+"Express   •   Encodage…")
+            self.progress.setRange(0,100)
+            self.progress.setValue(0)
+            self.prepare_job()
+            self.job.start(FF,args+[str(self.part)])
+            return
+        model = ROOT/"models"/MODELS[self.model_key][0]
         encoder = f" -vf {filt} -c:v {codec} -pix_fmt yuv420p -c:a copy -c:s copy "
         # With make_zero, reordered frames can shift the MKV duration by
         # several tenths of a second on very low frame rate sources.
@@ -936,6 +1028,8 @@ class Studio(QWidget):
         self.job = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONIOENCODING","utf-8")
+        env.insert("RVE_STUDIO_COMPACT", "1" if self.mode.currentIndex()==BALANCED else "0")
+        env.insert("RVE_STUDIO_SAMPLE", "1" if self.measuring else "0")
         self.job.setProcessEnvironment(env)
         self.job.setProcessChannelMode(QProcess.MergedChannels)
         self.job.readyReadStandardOutput.connect(self.read)
@@ -949,16 +1043,30 @@ class Studio(QWidget):
 
     def read(self):
         self.log = (self.log+bytes(self.job.readAllStandardOutput()).decode(errors="replace"))[-16000:]
+        if self.express() and not self.verifying:
+            updates = re.findall(r"out_time_us=(\d+)\s+.*?speed=\s*([\d.]+)x",self.log,re.S)
+            if updates and not self.paused:
+                seconds,ratio = updates[-1]
+                seconds,ratio = int(seconds)/1e6,float(ratio)
+                pct = min(99,int(100*seconds/self.expected))
+                self.progress.setValue(pct)
+                eta = timestamp(int(1000*max(0,self.expected-seconds)/max(.001,ratio)))[:8]
+                title = "Estimation" if self.measuring else "Express"
+                self.status.setText(self.index+f"{title}   {pct} %   •   {ratio*self.fps:.1f} i/s   •   Reste ≈ {eta}")
+            return
         hits = re.findall(r"FPS: (\S+) Current Frame: (\d+) ETA: (\S+)",self.log)
         if hits and not self.paused:
             speed,frame,eta = hits[-1]
             pct = min(99,int(100*int(frame)/(self.fps*self.expected)))
             self.progress.setRange(0,100)
             self.progress.setValue(pct)
-            self.status.setText(self.index+f"Rendu   {pct} %     •     {speed} i/s     •     Temps restant estimé   {eta}")
+            title = "Estimation" if self.measuring else "Rendu"
+            self.status.setText(self.index+f"{title}   {pct} %     •     {speed} i/s     •     Temps restant estimé   {eta}")
 
     def record_error(self, reason):
         self.pause.setEnabled(False)
+        if self.measuring:
+            self.estimate_text = "Estimation impossible   •   "+reason.splitlines()[0]
         self.failures += 1
         self.result = None
         path = self.item.data(Qt.UserRole)
@@ -969,6 +1077,16 @@ class Studio(QWidget):
     def toggle_pause(self):
         if not self.running or self.cancelled or not self.job:
             return
+        if self.express() and not self.verifying and self.job.processId():
+            try:
+                process = psutil.Process(self.job.processId())
+                if self.paused:
+                    process.resume()
+                else:
+                    process.suspend()
+            except psutil.Error:
+                self.status.setText("Pause indisponible pour ce rendu.")
+                return
         self.paused = not self.paused
         self.pause_signal.buf[0] = int(self.paused)
         self.pause.setText("Reprendre" if self.paused else "Pause")
@@ -1091,6 +1209,17 @@ class Studio(QWidget):
             w,h,_,duration,_ = inspect_video(self.part)
             if (w,h)!=self.target or duration<self.expected-max(.5,self.expected*.01):
                 raise RuntimeError("Résolution ou durée inattendue.")
+            if self.measuring:
+                elapsed = monotonic()-self.sample_start
+                speeds = re.findall(r"STUDIO_RATE=([\d.]+)",self.log)
+                rate = float(speeds[-1]) if speeds else self.expected*self.fps/elapsed
+                remaining = max(0,self.full_seconds-self.expected)
+                estimate = elapsed + remaining*self.fps/max(rate,.001)
+                clock = timestamp(max(1,round(estimate))*1000)[:8]
+                self.estimate_text = (f"Estimation pour la sélection   ≈ {clock}   •   "
+                                      f"{self.model_key}   •   {rate:.1f} i/s sur l’extrait")
+                QTimer.singleShot(0,self.next_video)
+                return
             self.part.rename(self.result)
             if (self.source_id and not self.short.isChecked() and not self.item.data(Qt.UserRole+2)
                     and (self.interval.bar.bounds == (0,self.interval.bar.total))):

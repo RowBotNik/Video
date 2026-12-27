@@ -51,6 +51,22 @@ Les dossiers `venv`, `.runtime` et `models` sont recréés localement.
 
 ## Utiliser Studio
 
+Choisis le traitement de la file dans **02 Traitement**.
+
+| Mode | Usage |
+| --- | --- |
+| Express | FFmpeg accentue légèrement les contours et redimensionne si besoin. NVENC accélère l’encodage sur NVIDIA. Ce mode sans IA peut accentuer le bruit. |
+| Équilibré (par défaut) | En Auto, privilégie OpenProteus ×2 à partir de la HD. Sur CUDA, OpenProteus utilise une disposition mémoire optimisée et traite les images jusqu’au Full HD en un bloc si au moins 4 Gio sont libres. |
+| Qualité maximale | Conserve le traitement IA d’origine, son choix automatique et ses blocs de 256 pixels. Le résultat dépend de la vidéo et du modèle. |
+
+**Estimer la durée** chronomètre le début de la sélection courante avec les
+réglages choisis. Le fichier temporaire est supprimé après la mesure. L’estimation
+concerne cette vidéo uniquement, ou les cinq premières secondes si l’essai
+est coché. Elle exclut le contrôle avant mise à la Corbeille. Le contenu, la
+charge du PC et les accès disque peuvent faire varier le temps réel.
+Pour tester les trois modes sur une vidéo synthétique en 1080p avec CUDA,
+utilise `.\venv\Scripts\python.exe -B -X utf8 test_modes.py --full-hd`.
+
 - **Gain faible ?** apparaît dans la file quand le format de sortie ne demande
   aucun agrandissement et qu’au moins deux images de la sélection semblent
   nettes et peu bruitées. Studio examine jusqu’à trois zones centrales et
@@ -66,7 +82,7 @@ Les dossiers `venv`, `.runtime` et `models` sont recréés localement.
 - **Auto** analyse jusqu’à trois images de chaque sélection et recommande Nomos8k,
   OpenProteus ou RealESR. Le guide explique les compromis. Utilise l’essai de 5 s
   avant un long rendu.
-- **Pause** suspend le calcul IA et la file. La préparation ou la vérification en
+- **Pause** suspend le traitement IA ou Express et la file. La préparation ou la vérification en
   cours peut finir. Garde Studio ouvert pour reprendre.
 - **Supprimer l’original** est désactivé par défaut. Après confirmation et contrôle
   de la vidéo entière, Studio envoie l’original à la Corbeille Windows sur disque
