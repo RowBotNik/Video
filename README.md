@@ -50,6 +50,18 @@ Les dossiers `venv`, `.runtime` et `models` sont recréés localement.
 
 ## Utiliser Studio
 
+- **Gain faible ?** apparaît dans la file quand le format de sortie ne demande
+  aucun agrandissement et qu’au moins deux images de la sélection semblent
+  nettes et peu bruitées. Studio examine jusqu’à trois zones centrales et
+  tient compte des traces de compression et du débit vidéo quand il est connu.
+  Ce contrôle fonctionne aussi avec un modèle choisi manuellement.
+  Changer de résolution actualise l’avis. Modifier l’extrait relance l’analyse.
+- Avant le rendu, **Retour** permet de revoir les réglages. Dans une file mixte,
+  **Traiter les autres** exclut les vidéos signalées du rendu et de la mise à
+  la Corbeille pour cette fois. Tu peux aussi forcer la conversion.
+  L’absence d’alerte ne garantit aucun gain. Pour comparer, utilise l’essai
+  de 5 s, qui reste disponible sans confirmation.
+
 - **Auto** analyse jusqu’à trois images de chaque sélection et recommande Nomos8k,
   OpenProteus ou RealESR. Le guide explique les compromis. Utilise l’essai de 5 s
   avant un long rendu.

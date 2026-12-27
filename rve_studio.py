@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QFileDialog, QMessageBox, QFrame, QCheckBox, QScrollArea, QDialog, QGridLayout, QSizePolicy,
 )
 from src.ui.FHDPreset import FHD_FILTER
-from studio_media import FF, PROBE, AUTO, AUTO_TEXT, MODELS, probe, metadata, recommend, signature
+from studio_media import FF, PROBE, AUTO, AUTO_TEXT, MODELS, probe, metadata, recommend, low_gain, signature
 from studio_trash import recycle
 
 ROOT = Path(__file__).resolve().parent
@@ -455,6 +455,12 @@ class Studio(QWidget):
         dims = info.get("width",0), info.get("height",0)
         return recommend(info,self.target_size(dims))
 
+    def gain_warning(self, item):
+        info = item.data(ANALYSIS)
+        if not info or item.data(RECYCLED):
+            return ""
+        return low_gain(info, self.target_size((info["width"], info["height"])))
+
     def show_choice(self):
         item = self.queue.currentItem()
         if self.model.currentData() != AUTO:
@@ -467,6 +473,10 @@ class Studio(QWidget):
             n = info.get("count",0)
             prefix = ("1 image analysée" if n==1 else f"{n} images analysées") if n else "Métadonnées seules"
             message = f"{key}   ·   {prefix}\n{reason}" if key else reason
+        warning = self.gain_warning(item) if item else ""
+        if warning:
+            message = f"Gain IA probablement faible   ·   {self.choice(item)[0]}\n{warning}"
+        self.advice.setStyleSheet("color:#f4c38b" if warning else "")
         self.advice.setText(message)
         size = SIZES[self.resolution.currentIndex()]
         text = f"{size[0]} × {size[1]}" if size else "Taille d’origine"
@@ -485,12 +495,17 @@ class Studio(QWidget):
         bounds = item.data(Qt.UserRole+2)
         clip = "   ·   Extrait" if bounds else ""
         path = item.data(Qt.UserRole)
-        item.setText((model or "Analyse…")+clip+"    •    "+path.name)
+        warning = self.gain_warning(item)
+        title = "Analyse…" if item.data(ANALYSIS) is None else model
+        if warning:
+            title = "Gain faible ?   ·   "+title
+            reason = warning+"\n"+reason
+        item.setText(title+clip+"    •    "+path.name)
         interval = f"\n{timestamp(bounds[0])} – {timestamp(bounds[1])}" if bounds else ""
         item.setToolTip(str(path)+interval+"\n"+reason)
 
     def scan_next(self):
-        if self.scan or self.running or self.model.currentData()!=AUTO:
+        if self.scan or self.running:
             return
         item = next((it for it in self.items() if not it.data(RECYCLED) and it.data(ANALYSIS) is None),None)
         if item is None:
@@ -546,7 +561,7 @@ class Studio(QWidget):
     def refresh(self):
         active = [it for it in self.items() if not it.data(RECYCLED)]
         count = len(active)
-        waiting = sum(it.data(ANALYSIS) is None for it in active) if self.model.currentData()==AUTO else 0
+        waiting = sum(it.data(ANALYSIS) is None for it in active)
         self.go.setText(f"Analyse…  {count-waiting}/{count}" if waiting else
                         f"Améliorer les {count} vidéos" if count>1 else "Améliorer la vidéo")
         self.go.setEnabled(count>0 and not waiting and self.cuda is not None and not self.running)
@@ -696,10 +711,49 @@ class Studio(QWidget):
     def reveal(self):
         subprocess.Popen(["explorer.exe","/select,",str(self.result)])
 
+    def review_gain(self, rows):
+        if self.short.isChecked():
+            return rows
+        flagged = {i: self.gain_warning(self.queue.item(i)) for i in rows}
+        flagged = {i: reason for i, reason in flagged.items() if reason}
+        if not flagged:
+            return rows
+        others = [i for i in rows if i not in flagged]
+        prompt = QMessageBox(self)
+        prompt.setTextFormat(Qt.PlainText)
+        prompt.setWindowTitle("Vérifier la file")
+        prompt.setText("Le gain de qualité semble faible pour " +
+                       ("cette vidéo." if len(flagged)==1 else f"{len(flagged)} vidéos."))
+        details = [f"{self.queue.item(i).data(Qt.UserRole)}\n{reason}" for i, reason in flagged.items()]
+        prompt.setDetailedText("\n\n".join(details))
+        names = [self.queue.item(i).data(Qt.UserRole).name for i in flagged]
+        preview = "\n".join(names[:4])
+        if len(names)>4:
+            preview += f"\n… et {len(names)-4} autres"
+        prompt.setInformativeText(preview+"\n\nLa sortie ne nécessite aucun agrandissement. "
+            "Les images examinées semblent déjà nettes. Un réencodage peut perdre des détails. "
+            "En cas de doute, essaie 5 secondes.")
+        back = prompt.addButton("Retour", QMessageBox.RejectRole)
+        skip = prompt.addButton(f"Traiter les autres ({len(others)})", QMessageBox.ActionRole) if others else None
+        force = prompt.addButton("Tout convertir" if others else "Convertir quand même", QMessageBox.AcceptRole)
+        prompt.setDefaultButton(back)
+        prompt.setEscapeButton(back)
+        prompt.exec()
+        if prompt.clickedButton()==force:
+            return rows
+        if skip is not None and prompt.clickedButton()==skip:
+            return others
+        return []
+
     def start(self):
         rows = [i for i in range(self.queue.count()) if not self.queue.item(i).data(RECYCLED)]
-        if not rows or self.running:
+        if not rows or self.running or any(self.queue.item(i).data(ANALYSIS) is None for i in rows):
             return
+        count = len(rows)
+        rows = self.review_gain(rows)
+        if not rows:
+            return
+        self.skipped = count-len(rows)
         for row in rows:
             key, _ = self.choice(self.queue.item(row))
             if not key:
@@ -789,6 +843,8 @@ class Studio(QWidget):
             self.stop.hide()
             prefix = "Arrêté" if self.cancelled else "Terminé"
             summary = f"{prefix}   •   Rendus réussis : {self.success}/{self.total}   •   Échecs : {self.failures}"
+            if self.skipped:
+                summary += f"   •   Vidéos ignorées : {self.skipped}"
             if self.trash_requested:
                 summary += f"   •   Corbeille : {self.recycled}   •   Originaux conservés : {self.total-self.recycled}"
                 if self.name_conflicts:

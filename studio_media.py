@@ -51,6 +51,9 @@ def metadata(data):
             float(data["format"]["duration"]), stream["codec_name"])
 
 
+LOW_BPP = {"h264": .034, "hevc": .019, "vp9": .019, "av1": .015}
+
+
 def measure(frame):
     # Work at native scale. Estimate noise in the least textured 8x8 blocks.
     import numpy as np
@@ -64,7 +67,19 @@ def measure(frame):
     dy = np.abs(np.diff(y, axis=0))
     edge = (dx.mean()+dy.mean())/2
     boundary = (dx[:, 7::8].mean()+dy[7::8, :].mean())/2
-    return float(noise), float(edge), float(boundary/(edge+0.5))
+    blocks_ratio = boundary/(edge+0.5)
+    # A sharp transition is already pronounced over one pixel. Blurred edges
+    # tend to build up across several pixels. Check both axes at native scale.
+    def sharp(delta, axis):
+        if noise >= 4 or (blocks_ratio > 1.8 and edge > 1):
+            return False
+        peak = np.percentile(delta, 99.9)
+        if peak < 16:
+            return False
+        lines = y if axis == 1 else y.T
+        wide = np.percentile(np.abs(lines[:, 3:]-lines[:, :-3]), 99.9)
+        return bool(peak >= .55*wide)
+    return (float(noise), float(edge), float(blocks_ratio)), sharp(dx, 1) or sharp(dy, 0)
 
 
 def analyze(path, bounds):
@@ -75,10 +90,16 @@ def analyze(path, bounds):
     cw, ch = min(w, 640)//16*16, min(h, 384)//16*16
     bitrate = int(data["streams"][0].get("bit_rate") or 0)
     samples = []
+    clean = 0
+    seen = set()
     for fraction in (0.15, 0.5, 0.85):
         if min(cw, ch) < 32:
             break
         t = start + max(0, end-start-1/fps)*fraction
+        index = round((t-start)*fps)
+        if index in seen:
+            continue
+        seen.add(index)
         # Align the crop with the source compression grid, including portrait inputs.
         crop = f"crop={cw}:{ch}:{(w-cw)//32*16}:{(h-ch)//32*16},format=gray"
         try:
@@ -88,11 +109,27 @@ def analyze(path, bounds):
                 timeout=12, creationflags=subprocess.CREATE_NO_WINDOW, stderr=subprocess.DEVNULL)
             stats = measure(np.frombuffer(frame, np.uint8).reshape(ch, cw))
             if stats:
-                samples.append(stats)
+                metrics, clear_edges = stats
+                samples.append(metrics)
+                clean += int(clear_edges)
         except (ValueError, subprocess.SubprocessError):
             continue
-    return dict(width=w, height=h, codec=codec, bpp=bitrate/(w*h*fps), count=len(samples),
+    return dict(width=w, height=h, codec=codec, bpp=bitrate/(w*h*fps), count=len(samples), clean=clean,
                 metrics=list(map(median, zip(*samples))) if samples else None)
+
+
+def low_gain(info, target):
+    """Warn only when the image fits without enlargement and looks clean."""
+    if not info or info.get("clean", 0) < 2:
+        return ""
+    w, h = info["width"], info["height"]
+    # Match the aspect-preserving scale and padding used by the encoder.
+    if min(target[0]/w, target[1]/h) > 1.001:
+        return ""
+    if 0 < info["bpp"] < LOW_BPP.get(info["codec"], 0):
+        return ""
+    return (f"{w} × {h} → {target[0]} × {target[1]} sans agrandissement. "
+            f"{info['clean']} images semblent nettes et peu bruitées.")
 
 
 def recommend(info, target):
@@ -108,7 +145,7 @@ def recommend(info, target):
             return REAL, "Grain ou bruit marqué dans les zones les plus uniformes."
         if blocks > 1.8 and detail > 1:
             return REAL, "Des contours de blocs de compression sont visibles."
-        limit = {"h264": .034, "hevc": .019, "vp9": .019, "av1": .015}.get(info["codec"], 0)
+        limit = LOW_BPP.get(info["codec"], 0)
         if 0 < bpp < limit and detail > 2:
             return REAL, "Débit faible pour la quantité de détails détectée."
     scale = min(target[0]/w, target[1]/h)
