@@ -40,6 +40,22 @@ def models():
         check_model(dest, digest)
 
 
+def create_shortcut():
+    """Keep the Windows shortcut local to this checkout."""
+    run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", r"""
+        $ErrorActionPreference = 'Stop'
+        $root = (Get-Location).Path
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut((Join-Path $root 'REAL Video Enhancer Studio.lnk'))
+        $link.TargetPath = (Resolve-Path 'venv\Scripts\pythonw.exe').Path
+        $link.Arguments = '-B rve_studio.py'
+        $link.WorkingDirectory = $root
+        $link.IconLocation = (Resolve-Path 'icons\logo-v2.ico').Path + ',0'
+        $link.Description = 'REAL Video Enhancer Studio'
+        $link.Save()
+    """)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", choices=("auto", "cpu", "cu126"), default="auto")
@@ -61,6 +77,10 @@ def main():
     run(sys.executable, "-B", "-c",
         "import torch, torchvision, cv2, rve_studio, mainwindow; print('CUDA:', torch.cuda.is_available())")
     (ROOT / ".runtime" / "studio-ready").write_text(device, encoding="ascii")
+    try:
+        create_shortcut()
+    except (OSError, subprocess.CalledProcessError):
+        print("Raccourci Windows indisponible. Utilise Studio.cmd.")
 
 
 if __name__ == "__main__":

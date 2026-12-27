@@ -17,7 +17,7 @@ tar.exe -xf "%ARCHIVE%" -C ".runtime\python312" || goto fail
 ".runtime\python312\tools\python.exe" -m venv venv || goto fail
 :dependencies
 "venv\Scripts\python.exe" -B install_studio.py %* || goto fail
-echo Installation terminee. Lance Studio.cmd.
+echo Installation terminee. Lance le raccourci REAL Video Enhancer Studio ou Studio.cmd.
 exit /b 0
 :ffmpeg
 echo Installe FFmpeg avec ffprobe puis relance ce fichier dans un nouveau terminal.

@@ -21,7 +21,8 @@ et conserve sa [licence AGPL v3](LICENSE) et son historique.
    .\Studio.cmd
    ```
 
-3. Les fois suivantes, double-clique sur **Studio.cmd**. Tu peux aussi créer un raccourci Bureau vers ce fichier.
+3. Pour ouvrir Studio sans terminal, double-clique sur le raccourci **REAL Video Enhancer Studio** créé dans le dossier du projet. Tu peux le copier sur le Bureau. Si tu déplaces le projet, relance l’installation et recopie le raccourci.
+   **Studio.cmd** reste disponible et peut afficher brièvement une console au démarrage.
 
 Le premier lancement télécharge Python 3.12.10 depuis NuGet, crée un environnement
 isolé dans `venv`, installe PyTorch et les dépendances, récupère les trois modèles

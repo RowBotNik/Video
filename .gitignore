@@ -15,6 +15,7 @@ resources_rc.py
 *.log
 /log.txt
 /settings.txt
+/REAL Video Enhancer Studio.lnk
 /bin/
 /python/
 /models/
